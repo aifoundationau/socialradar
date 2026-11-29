@@ -93,6 +93,19 @@ const MAIN_ADMIN_ASSIGNABLE_ROLE_OPTIONS: { value: AssignableRbacRole; label: st
   { value: "moderator", label: "Moderator" },
 ];
 
+function deriveFriendlyRecipientName(email: string): string {
+  const local = email.split("@")[0]?.trim() || "";
+  if (!local) return email;
+  const parts = local
+    .split(/[._+\-]+/)
+    .map((p) => p.replace(/\d+$/g, "").trim())
+    .filter((p) => p.length > 0 && !/^(?:info|mail|admin|contact|noreply)$/i.test(p));
+  const tokens = parts.length > 0 ? parts : [local];
+  return tokens
+    .map((p) => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase())
+    .join(" ");
+}
+
 function formatRbacRoleLabel(r: RbacRole): string {
   if (r === "superadmin") return "Super Admin";
   if (r === "admin") return "Main Admin";
@@ -357,6 +370,8 @@ export function SuperAdminModal({ isOpen, onClose, initialTab }: SuperAdminModal
   const [showComposeMessage, setShowComposeMessage] = useState(false);
   const [showInlineReplyBox, setShowInlineReplyBox] = useState(false);
   const [composeRecipientEmail, setComposeRecipientEmail] = useState("");
+  const [recipientDropdownOpen, setRecipientDropdownOpen] = useState(false);
+  const [recipientHighlightIdx, setRecipientHighlightIdx] = useState(0);
   const [composeSubject, setComposeSubject] = useState("");
   const [composeBody, setComposeBody] = useState("");
   const [composeSending, setComposeSending] = useState(false);
@@ -378,6 +393,8 @@ export function SuperAdminModal({ isOpen, onClose, initialTab }: SuperAdminModal
     setErrorMsg(null);
     setStatusMsg(null);
     setComposeRecipientEmail(targetEmail);
+    setRecipientDropdownOpen(false);
+    setRecipientHighlightIdx(0);
     setComposeSubject(cleanSub);
     setComposeBody("");
     setComposeCustomizeRequestId(msg.customizeRequestId);
@@ -656,6 +673,158 @@ export function SuperAdminModal({ isOpen, onClose, initialTab }: SuperAdminModal
     () => allAdAgentRecords.filter((a) => a.inActiveLedger === false),
     [allAdAgentRecords]
   );
+
+  // Unified indexed directory of all registered users, Ad Agents, Equity Partners, and message contacts
+  interface IndexedRecipientItem {
+    email: string;
+    name: string;
+    roleLabel: string;
+    locationLabel?: string;
+    searchText: string;
+  }
+
+  const recipientDirectory = useMemo<IndexedRecipientItem[]>(() => {
+    const byEmail = new Map<string, IndexedRecipientItem>();
+
+    const upsertPerson = (rawEmail: string | undefined, opts: {
+      name?: string;
+      roleLabel?: string;
+      locationLabel?: string;
+      preferName?: boolean;
+    }) => {
+      const email = (rawEmail || "").trim().toLowerCase();
+      if (!email || !email.includes("@")) return;
+      const existing = byEmail.get(email);
+      const cleanName = opts.name?.trim();
+      const fallbackName = deriveFriendlyRecipientName(email);
+      const nextName =
+        cleanName && (!existing || opts.preferName || existing.name === deriveFriendlyRecipientName(email))
+          ? cleanName
+          : existing?.name || cleanName || fallbackName;
+      const nextRole = existing?.roleLabel && !opts.preferName
+        ? existing.roleLabel
+        : opts.roleLabel || existing?.roleLabel || "User";
+      const nextLocation = opts.locationLabel || existing?.locationLabel;
+      const searchText = `${nextName} ${email} ${nextRole} ${nextLocation ?? ""}`.toLowerCase();
+      byEmail.set(email, {
+        email,
+        name: nextName,
+        roleLabel: nextRole,
+        ...(nextLocation ? { locationLabel: nextLocation } : {}),
+        searchText,
+      });
+    };
+
+    for (const u of rbacUsers) {
+      const primaryRole = u.isPermanentSuperAdmin ? "Super Admin" : formatRbacRoleLabel(u.role);
+      upsertPerson(u.email, {
+        name: u.displayName,
+        roleLabel: primaryRole,
+        preferName: Boolean(u.displayName),
+      });
+    }
+
+    for (const a of adAgentLedger) {
+      const loc = [a.suburb, a.state].filter(Boolean).join(", ");
+      upsertPerson(a.email, {
+        name: a.name && a.name !== "Ad Agent" ? a.name : undefined,
+        roleLabel: a.isSuperAdminBuiltIn ? "Super Admin · Ad Agent" : "Ad Agent",
+        locationLabel: loc || undefined,
+        preferName: Boolean(a.name && a.name !== "Ad Agent"),
+      });
+    }
+
+    for (const p of config?.equityPartners ?? []) {
+      upsertPerson(p.email, {
+        name: p.name,
+        roleLabel: `Equity Partner (${p.percentage}%)`,
+        preferName: Boolean(p.name),
+      });
+    }
+
+    for (const m of adminMessages) {
+      upsertPerson(m.senderEmail, { roleLabel: "Message Contact" });
+      if (m.recipientEmail) upsertPerson(m.recipientEmail, { roleLabel: "Message Contact" });
+    }
+
+    for (const tx of orderLedger) {
+      if (tx.email) upsertPerson(tx.email, { roleLabel: "Customer" });
+    }
+
+    return Array.from(byEmail.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [rbacUsers, adAgentLedger, config?.equityPartners, adminMessages, orderLedger]);
+
+  const indexedRecipientMatches = useMemo<IndexedRecipientItem[]>(() => {
+    const raw = composeRecipientEmail.trim();
+    const angleMatch = raw.match(/<([^>\s]+@[^>\s]+)>/);
+    const cleaned = (angleMatch ? angleMatch[1] : raw).toLowerCase();
+
+    if (!cleaned) {
+      return recipientDirectory;
+    }
+
+    const exactEmail = recipientDirectory.find((r) => r.email === cleaned);
+    if (exactEmail && cleaned === raw.toLowerCase()) {
+      return [exactEmail, ...recipientDirectory.filter((r) => r.email !== exactEmail.email)];
+    }
+
+    const tokens = cleaned.split(/\s+/).filter(Boolean);
+    const scored = recipientDirectory
+      .map((item) => {
+        const nameLower = item.name.toLowerCase();
+        const emailLower = item.email.toLowerCase();
+        const emailLocal = emailLower.split("@")[0] ?? "";
+        let score = 0;
+
+        if (emailLower === cleaned || nameLower === cleaned) score += 120;
+        else if (emailLower.startsWith(cleaned) || nameLower.startsWith(cleaned)) score += 90;
+        else if (
+          tokens.every((t) => nameLower.includes(t) || emailLower.includes(t))
+        ) {
+          score += tokens.some((t) => nameLower.split(/\s+/).some((w) => w.startsWith(t)) || emailLocal.startsWith(t))
+            ? 75
+            : 55;
+        } else if (tokens.every((t) => item.searchText.includes(t))) {
+          score += 30;
+        }
+
+        return { item, score };
+      })
+      .filter((entry) => entry.score > 0)
+      .sort((a, b) => b.score - a.score || a.item.name.localeCompare(b.item.name));
+
+    return scored.map((s) => s.item);
+  }, [composeRecipientEmail, recipientDirectory]);
+
+  const resolvedComposeRecipient = useMemo<{
+    email: string;
+    name?: string;
+    roleLabel?: string;
+    matchedFromDirectory: boolean;
+  } | null>(() => {
+    const raw = composeRecipientEmail.trim();
+    if (!raw) return null;
+
+    const angleMatch = raw.match(/<([^\s<>]+@[^\s<>]+\.[^\s<>]+)>/);
+    const candidateEmail = (angleMatch ? angleMatch[1] : raw).trim().toLowerCase();
+    const isDirectEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(candidateEmail);
+
+    if (isDirectEmail) {
+      const found = recipientDirectory.find((r) => r.email === candidateEmail);
+      return found
+        ? { email: found.email, name: found.name, roleLabel: found.roleLabel, matchedFromDirectory: true }
+        : { email: candidateEmail, matchedFromDirectory: false };
+    }
+
+    if (indexedRecipientMatches.length > 0) {
+      const top = indexedRecipientMatches[recipientHighlightIdx] ?? indexedRecipientMatches[0];
+      if (top) {
+        return { email: top.email, name: top.name, roleLabel: top.roleLabel, matchedFromDirectory: true };
+      }
+    }
+
+    return null;
+  }, [composeRecipientEmail, recipientDirectory, indexedRecipientMatches, recipientHighlightIdx]);
 
   function selectAndAutofillAdAgent(
     agentKey: string,
@@ -2151,7 +2320,11 @@ export function SuperAdminModal({ isOpen, onClose, initialTab }: SuperAdminModal
       setErrorMsg("Plain text only. Upload links, URLs, and file attachments are strictly prohibited.");
       return;
     }
-    if (!composeRecipientEmail.trim() || !composeSubject.trim() || !composeBody.trim()) return;
+    const targetEmail = resolvedComposeRecipient?.email || composeRecipientEmail.trim();
+    if (!targetEmail || !targetEmail.includes("@") || !composeSubject.trim() || !composeBody.trim()) {
+      setErrorMsg("Please select a matching person by name or enter a valid recipient email address.");
+      return;
+    }
     setComposeSending(true);
     setErrorMsg(null);
     setStatusMsg(null);
@@ -2161,7 +2334,7 @@ export function SuperAdminModal({ isOpen, onClose, initialTab }: SuperAdminModal
         {
           method: "POST",
           body: {
-            recipientEmail: composeRecipientEmail.trim(),
+            recipientEmail: targetEmail,
             subject: composeSubject.trim(),
             body: composeBody.trim(),
             ...(composeCustomizeRequestId
@@ -2174,6 +2347,8 @@ export function SuperAdminModal({ isOpen, onClose, initialTab }: SuperAdminModal
       setShowComposeMessage(false);
       setShowInlineReplyBox(false);
       setComposeRecipientEmail("");
+      setRecipientDropdownOpen(false);
+      setRecipientHighlightIdx(0);
       setComposeSubject("");
       setComposeBody("");
       setComposeCustomizeRequestId(undefined);
@@ -6337,22 +6512,163 @@ export function SuperAdminModal({ isOpen, onClose, initialTab }: SuperAdminModal
                         )}
 
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                          <div>
-                            <label className={label}>Recipient Email</label>
-                            <input
-                              type="email"
-                              required
-                              list="registered-users-list"
-                              placeholder="user@example.com"
-                              value={composeRecipientEmail}
-                              onChange={(e) => setComposeRecipientEmail(e.target.value)}
-                              className={field}
-                            />
-                            <datalist id="registered-users-list">
-                              {rbacUsers.map((u) => (
-                                <option key={u.uid} value={u.email} />
-                              ))}
-                            </datalist>
+                          <div className="relative">
+                            <div className="flex items-center justify-between mb-1">
+                              <label htmlFor="compose-recipient-input" className={label}>
+                                Recipient (Name or Email)
+                              </label>
+                              {recipientDirectory.length > 0 && (
+                                <span className="font-mono text-[10px] text-on-surface-variant">
+                                  {indexedRecipientMatches.length} of {recipientDirectory.length} indexed
+                                </span>
+                              )}
+                            </div>
+                            <div className="relative">
+                              <input
+                                id="compose-recipient-input"
+                                type="text"
+                                role="combobox"
+                                aria-expanded={recipientDropdownOpen}
+                                aria-controls="compose-recipient-dropdown"
+                                aria-autocomplete="list"
+                                required
+                                autoComplete="off"
+                                data-agent-id="compose-recipient-input"
+                                data-testid="compose-recipient-input"
+                                placeholder="Type name or email (e.g. David Robertson or user@example.com)…"
+                                value={composeRecipientEmail}
+                                onFocus={() => {
+                                  setRecipientHighlightIdx(0);
+                                  setRecipientDropdownOpen(true);
+                                }}
+                                onBlur={() => {
+                                  // Delay close slightly so option onMouseDown/onClick fires cleanly
+                                  setTimeout(() => setRecipientDropdownOpen(false), 150);
+                                }}
+                                onChange={(e) => {
+                                  setComposeRecipientEmail(e.target.value);
+                                  setRecipientHighlightIdx(0);
+                                  setRecipientDropdownOpen(true);
+                                }}
+                                onKeyDown={(e) => {
+                                  if (!recipientDropdownOpen && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+                                    setRecipientDropdownOpen(true);
+                                    return;
+                                  }
+                                  if (e.key === "ArrowDown") {
+                                    e.preventDefault();
+                                    setRecipientHighlightIdx((prev) =>
+                                      indexedRecipientMatches.length > 0
+                                        ? (prev + 1) % indexedRecipientMatches.length
+                                        : 0
+                                    );
+                                  } else if (e.key === "ArrowUp") {
+                                    e.preventDefault();
+                                    setRecipientHighlightIdx((prev) =>
+                                      indexedRecipientMatches.length > 0
+                                        ? (prev - 1 + indexedRecipientMatches.length) % indexedRecipientMatches.length
+                                        : 0
+                                    );
+                                  } else if (e.key === "Enter" && recipientDropdownOpen && indexedRecipientMatches.length > 0) {
+                                    const picked = indexedRecipientMatches[recipientHighlightIdx];
+                                    if (picked) {
+                                      e.preventDefault();
+                                      setComposeRecipientEmail(picked.email);
+                                      setRecipientDropdownOpen(false);
+                                    }
+                                  } else if (e.key === "Escape" && recipientDropdownOpen) {
+                                    e.stopPropagation();
+                                    setRecipientDropdownOpen(false);
+                                  }
+                                }}
+                                className={`${field} pr-8`}
+                              />
+                              {composeRecipientEmail && (
+                                <button
+                                  type="button"
+                                  aria-label="Clear recipient"
+                                  onClick={() => {
+                                    setComposeRecipientEmail("");
+                                    setRecipientHighlightIdx(0);
+                                    setRecipientDropdownOpen(true);
+                                  }}
+                                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-on-surface"
+                                >
+                                  <Icon name="x" className="size-3.5" />
+                                </button>
+                              )}
+                            </div>
+
+                            {recipientDropdownOpen && (
+                              <div
+                                id="compose-recipient-dropdown"
+                                role="listbox"
+                                data-agent-id="compose-recipient-dropdown"
+                                data-testid="compose-recipient-dropdown"
+                                className="absolute left-0 right-0 top-full z-40 mt-1 max-h-60 overflow-y-auto rounded-xl border border-primary/40 bg-surface-container-highest shadow-2xl divide-y divide-white/[0.06]"
+                              >
+                                {indexedRecipientMatches.length > 0 ? (
+                                  indexedRecipientMatches.map((person, idx) => {
+                                    const isHighlighted = idx === recipientHighlightIdx;
+                                    const isSelected = resolvedComposeRecipient?.email === person.email;
+                                    return (
+                                      <button
+                                        key={person.email}
+                                        type="button"
+                                        role="option"
+                                        aria-selected={isSelected}
+                                        data-agent-id={`compose-recipient-option-${person.email}`}
+                                        data-testid={`compose-recipient-option-${person.email}`}
+                                        onMouseDown={(e) => {
+                                          e.preventDefault();
+                                          setComposeRecipientEmail(person.email);
+                                          setRecipientHighlightIdx(idx);
+                                          setRecipientDropdownOpen(false);
+                                        }}
+                                        onMouseEnter={() => setRecipientHighlightIdx(idx)}
+                                        className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition ${
+                                          isHighlighted
+                                            ? "bg-primary/20 text-on-surface"
+                                            : "text-on-surface hover:bg-white/[0.05]"
+                                        }`}
+                                      >
+                                        <div className="min-w-0">
+                                          <p className="truncate text-compact font-semibold text-on-surface">
+                                            {person.name}
+                                          </p>
+                                          <p className="truncate font-mono text-[11px] text-on-surface-variant">
+                                            {person.email}
+                                          </p>
+                                        </div>
+                                        <span className="shrink-0 rounded-full border border-primary/35 bg-primary/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-primary">
+                                          {person.roleLabel}
+                                        </span>
+                                      </button>
+                                    );
+                                  })
+                                ) : (
+                                  <div className="px-3 py-2.5 text-compact text-on-surface-variant">
+                                    No indexed user matched &ldquo;{composeRecipientEmail.trim()}&rdquo; — enter a valid email address directly to send.
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
+                            {resolvedComposeRecipient && (
+                              <p
+                                data-agent-id="compose-recipient-resolved"
+                                data-testid="compose-recipient-resolved"
+                                className="mt-1 truncate font-mono text-[11px] text-secondary"
+                              >
+                                Will send to:{" "}
+                                <span className="font-semibold text-on-surface">
+                                  {resolvedComposeRecipient.name
+                                    ? `${resolvedComposeRecipient.name} (${resolvedComposeRecipient.email})`
+                                    : resolvedComposeRecipient.email}
+                                </span>
+                                {resolvedComposeRecipient.roleLabel ? ` · ${resolvedComposeRecipient.roleLabel}` : ""}
+                              </p>
+                            )}
                           </div>
                           <div>
                             <label className={label}>Subject</label>
@@ -6411,7 +6727,7 @@ export function SuperAdminModal({ isOpen, onClose, initialTab }: SuperAdminModal
                           </button>
                           <button
                             type="submit"
-                            disabled={composeSending || composeHasLinks || !composeRecipientEmail || !composeSubject || !composeBody}
+                            disabled={composeSending || composeHasLinks || !resolvedComposeRecipient || !composeSubject.trim() || !composeBody.trim()}
                             className={btnPrimary}
                           >
                             {composeSending ? (
@@ -6698,17 +7014,24 @@ export function SuperAdminModal({ isOpen, onClose, initialTab }: SuperAdminModal
                                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                                         <div>
                                           <label className="block font-mono text-[10px] uppercase text-on-surface-variant mb-1">
-                                            To (Recipient Email)
+                                            To (Name or Email)
                                           </label>
                                           <input
-                                            type="email"
+                                            type="text"
                                             required
+                                            list="inline-reply-users-list"
+                                            placeholder="Name or email…"
                                             value={composeRecipientEmail}
                                             onChange={(e) => setComposeRecipientEmail(e.target.value)}
                                             data-testid="inline-reply-recipient-input"
                                             data-agent-id="inline-reply-recipient-input"
                                             className={`${field} py-1.5 text-xs font-mono`}
                                           />
+                                          <datalist id="inline-reply-users-list">
+                                            {recipientDirectory.map((person) => (
+                                              <option key={person.email} value={person.email} label={`${person.name} (${person.roleLabel})`} />
+                                            ))}
+                                          </datalist>
                                         </div>
                                         <div>
                                           <label className="block font-mono text-[10px] uppercase text-on-surface-variant mb-1">

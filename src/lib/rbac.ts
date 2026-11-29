@@ -652,6 +652,19 @@ export async function deleteRegisteredUser(
   };
 }
 
+function deriveDisplayNameFromEmail(email: string): string | undefined {
+  const local = email.split("@")[0]?.trim();
+  if (!local) return undefined;
+  const cleanedTokens = local
+    .split(/[._+\-]+/)
+    .map((part) => part.replace(/\d+$/g, "").trim())
+    .filter((part) => part.length > 0 && !/^(?:info|mail|admin|contact|noreply)$/i.test(part));
+  const tokens = cleanedTokens.length > 0 ? cleanedTokens : [local];
+  return tokens
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+    .join(" ");
+}
+
 /**
  * Lists Ad Radar's users for the RBAC table: everyone with a users/{uid} record in this database (they've signed
  * in to Ad Radar, or been given a role or tokens here). People who only use the other apps in the shared Firebase
@@ -659,9 +672,10 @@ export async function deleteRegisteredUser(
  */
 export async function getRbacUsersList(): Promise<RbacUserItem[]> {
   try {
-    const [usersSnap, adAgentsSnap] = await Promise.all([
+    const [usersSnap, adAgentsSnap, globalConfigSnap] = await Promise.all([
       db.collection("users").get(),
       db.collection("ad_agents").get().catch(() => null),
+      db.doc("system_config/global").get().catch(() => null),
     ]);
 
     // Auth details for Ad Radar's users only (getUsers takes up to 100 uids per call). Best effort: a failed
@@ -692,6 +706,18 @@ export async function getRbacUsersList(): Promise<RbacUserItem[]> {
       }
     });
 
+    const equityPartners = globalConfigSnap?.exists ? globalConfigSnap.get("equityPartners") : null;
+    if (Array.isArray(equityPartners)) {
+      for (const p of equityPartners) {
+        if (!p || typeof p !== "object") continue;
+        const pEmail = typeof p.email === "string" ? p.email.toLowerCase().trim() : "";
+        const pName = typeof p.name === "string" ? p.name.trim() : "";
+        if (pEmail && pName && !agentNames.has(pEmail)) {
+          agentNames.set(pEmail, pName);
+        }
+      }
+    }
+
     // Records backed by an Auth account come first, so if two records share an email the real account is shown.
     const docs = [...usersSnap.docs].sort((a, b) => Number(authUsers.has(b.id)) - Number(authUsers.has(a.id)));
     const seenEmails = new Set<string>();
@@ -721,7 +747,11 @@ export async function getRbacUsersList(): Promise<RbacUserItem[]> {
         uid: doc.id,
         email,
         displayName:
-          auth?.displayName?.trim() || docName || agentNames.get(doc.id) || agentNames.get(email) || undefined,
+          auth?.displayName?.trim() ||
+          docName ||
+          agentNames.get(doc.id) ||
+          agentNames.get(email) ||
+          (email ? deriveDisplayNameFromEmail(email) : undefined),
         photoUrl: auth?.photoURL || undefined,
         role: isSuper ? "superadmin" : roles[0] || "supporter",
         roles,

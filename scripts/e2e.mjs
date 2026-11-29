@@ -401,6 +401,33 @@ try {
   });
   check("rag POST: untranslated source copy rejected → 400 INVALID_INPUT", ragSameSourceReject.status === 400 && ragSameSourceReject.json?.error?.code === "INVALID_INPUT", ragSameSourceReject);
 
+  const ragProbeReject = await callUrl(routes.rag, "POST", "http://localhost:3000/api/rag", {
+    token,
+    body: {
+      action: "ADD_ENTRY",
+      sourceType: "CUSTOMIZE_AI",
+      section: "E2E Security Probe",
+      question: "SEC_PROBE_Q2",
+      originalText: "SEC_PROBE_ORIG_59116",
+      languageCode: "en",
+      translatedText: "SEC_PROBE_TRANS_59116",
+    },
+  });
+  check("rag POST: security probe identifier rejected → 400 INVALID_INPUT", ragProbeReject.status === 400 && ragProbeReject.json?.error?.code === "INVALID_INPUT", ragProbeReject);
+
+  const ragCodeReject = await callUrl(routes.rag, "POST", "http://localhost:3000/api/rag", {
+    token,
+    body: {
+      action: "ADD_ENTRY",
+      sourceType: "WEBSITE_UI",
+      section: "E2E Code Reject",
+      originalText: "How do tokens work on AdRadarHQ?",
+      languageCode: "en",
+      translatedText: "const payload = () => { return document.cookie; };",
+    },
+  });
+  check("rag POST: code/programming syntax rejected → 400 INVALID_INPUT", ragCodeReject.status === 400 && ragCodeReject.json?.error?.code === "INVALID_INPUT", ragCodeReject);
+
   const ragPendingRes = await callUrl(routes.rag, "POST", "http://localhost:3000/api/rag", {
     token,
     body: {

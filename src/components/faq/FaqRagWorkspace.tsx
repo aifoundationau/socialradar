@@ -6,6 +6,7 @@ import { useSession } from "@/components/auth/SessionProvider";
 import { Icon } from "@/components/ui/Icon";
 import { btnPrimary, btnSecondary, card, field, label } from "@/components/ui/styles";
 import { SUPPORTED_RAG_LANGUAGES, getRagLanguageMeta } from "@/lib/rag-languages";
+import { validateNaturalHumanSentence } from "@/lib/rag-validation";
 import type { FaqItem, RagSentenceItem, RagSourceType } from "@/lib/contracts";
 
 export interface RagStats {
@@ -156,6 +157,21 @@ export function PerFaqRagDrawer({
         "Registered users must edit the translation — do not submit raw auto-translation or unchanged source text.",
       );
       return;
+    }
+    const textCheck = validateNaturalHumanSentence(draftAnswer, "Translated answer");
+    if (!textCheck.valid) {
+      setErrorMsg(textCheck.reason || "RAG translations must be real sentences in normal human writing.");
+      return;
+    }
+    if (draftQuestion.trim()) {
+      const qCheck = validateNaturalHumanSentence(draftQuestion, "Translated question", {
+        minWords: 2,
+        minLength: 8,
+      });
+      if (!qCheck.valid) {
+        setErrorMsg(qCheck.reason || "Question must be written in normal human prose.");
+        return;
+      }
     }
     setSavingToRag(true);
     setErrorMsg(null);
@@ -742,6 +758,28 @@ export function GlobalRagCorpusSection({
       );
       return;
     }
+    const bodyCheck = validateNaturalHumanSentence(finalBody, "Translated sentence");
+    if (!bodyCheck.valid) {
+      setErrorMsg(bodyCheck.reason || "RAG translations must be real sentences in normal human writing.");
+      return;
+    }
+    if (sourceText.trim()) {
+      const origCheck = validateNaturalHumanSentence(sourceText, "Original sentence");
+      if (!origCheck.valid) {
+        setErrorMsg(origCheck.reason || "Original sentence must be normal human writing.");
+        return;
+      }
+    }
+    if (humanEditedQuestion.trim()) {
+      const qCheck = validateNaturalHumanSentence(humanEditedQuestion, "Question", {
+        minWords: 2,
+        minLength: 8,
+      });
+      if (!qCheck.valid) {
+        setErrorMsg(qCheck.reason || "Question must be normal human writing.");
+        return;
+      }
+    }
     setSavingRag(true);
     setErrorMsg(null);
     setFeedbackMsg(null);
@@ -825,6 +863,21 @@ export function GlobalRagCorpusSection({
 
   async function handleSaveInlineRagEdit(ragId: string) {
     if (!editRagText.trim()) return;
+    const inlineCheck = validateNaturalHumanSentence(editRagText, "Edited RAG translation");
+    if (!inlineCheck.valid) {
+      setErrorMsg(inlineCheck.reason || "RAG translations must be real sentences in normal human writing.");
+      return;
+    }
+    if (editRagQuestion.trim()) {
+      const qCheck = validateNaturalHumanSentence(editRagQuestion, "Edited question", {
+        minWords: 2,
+        minLength: 8,
+      });
+      if (!qCheck.valid) {
+        setErrorMsg(qCheck.reason || "Question must be written in normal human prose.");
+        return;
+      }
+    }
     setSavingRag(true);
     setErrorMsg(null);
     try {

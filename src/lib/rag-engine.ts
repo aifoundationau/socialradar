@@ -4,7 +4,9 @@ import { GoogleGenAI } from "@google/genai";
 import { db } from "./firebase-admin";
 import { ApiError } from "./api";
 import { getFaqs, createFaq } from "./faqs";
+import { POLICIES } from "./policies";
 import { SUPPORTED_RAG_LANGUAGES, getRagLanguageMeta } from "./rag-languages";
+import { isNaturalHumanSentence, validateNaturalHumanSentence } from "./rag-validation";
 import type {
   CreateRagEntryRequest,
   FaqItem,
@@ -37,23 +39,65 @@ export function normalizeRagComparisonText(s: string): string {
 }
 
 /**
- * Enforces mandatory human editing before any translation can enter the pending queue or RAG corpus.
- * Rejects empty translations, untranslated copies matching the source text, and raw Google Translate outputs.
+ * Enforces natural human writing and mandatory human editing before any translation
+ * can enter the pending queue or RAG corpus. Rejects security probes, code/programming
+ * syntax, single-word test noise, empty inputs, untranslated copies, and raw auto-translations.
  */
 async function assertHumanEditedTranslation(params: {
   originalText: string;
   translatedText: string;
   languageCode: string;
   autoTranslatedText?: string;
+  question?: string;
+  translatedQuestion?: string;
 }): Promise<void> {
   const normTranslated = normalizeRagComparisonText(params.translatedText);
   if (!normTranslated) {
     throw new ApiError("INVALID_INPUT", "Translated text is required.", 400);
   }
+
+  const translatedSentenceCheck = validateNaturalHumanSentence(normTranslated, "RAG translation", {
+    minWords: 3,
+    minLength: 12,
+  });
+  if (!translatedSentenceCheck.valid) {
+    throw new ApiError(
+      "INVALID_INPUT",
+      translatedSentenceCheck.reason || "RAG translations must be real sentences in normal human writing.",
+      400,
+    );
+  }
+
+  const normOrig = params.originalText.trim()
+    ? normalizeRagComparisonText(params.originalText)
+    : "";
+  if (normOrig) {
+    const originalSentenceCheck = validateNaturalHumanSentence(normOrig, "Original sentence", {
+      minWords: 3,
+      minLength: 12,
+    });
+    if (!originalSentenceCheck.valid) {
+      throw new ApiError(
+        "INVALID_INPUT",
+        originalSentenceCheck.reason || "Original RAG text must be a real sentence in normal human writing.",
+        400,
+      );
+    }
+  }
+
+  for (const [label, qVal] of [
+    ["Question", params.question],
+    ["Translated question", params.translatedQuestion],
+  ] as const) {
+    if (qVal && qVal.trim()) {
+      const qCheck = validateNaturalHumanSentence(qVal, label, { minWords: 2, minLength: 8 });
+      if (!qCheck.valid) {
+        throw new ApiError("INVALID_INPUT", qCheck.reason || `${label} must be normal human writing.`, 400);
+      }
+    }
+  }
+
   if (params.languageCode.toLowerCase() !== "en") {
-    const normOrig = params.originalText.trim()
-      ? normalizeRagComparisonText(params.originalText)
-      : "";
     if (normOrig && normTranslated === normOrig) {
       throw new ApiError(
         "INVALID_INPUT",
@@ -147,7 +191,108 @@ export const WEBSITE_UI_SENTENCES: Array<{
     section: "Website UI: Header & Navigation",
     sentence: "Super Admin can simulate and preview the platform as Main Admin or Supporter with a one-click Return to Super Admin banner.",
   },
-  // Radar Search Bar & Filter Tooltips
+  // Landing Page Hero & 3 Core Steps
+  {
+    id: "web_home_01",
+    section: "Website UI: Landing Page & Hero",
+    sentence: "Model the ads that are already winning.",
+  },
+  {
+    id: "web_home_02",
+    section: "Website UI: Landing Page & Hero",
+    sentence: "Pay as you go or buy with tokens: Search Proven Ads, Top Performers, Long Term winners.",
+  },
+  {
+    id: "web_home_03",
+    section: "Website UI: Landing Page & Hero",
+    sentence: "Get assistance from top Social Media Agencies, Videographers, and Visual AI Experts.",
+  },
+  {
+    id: "web_home_04",
+    section: "Website UI: Landing Page & Hero",
+    sentence: "Search the Meta, TikTok and Google ad libraries where ads that have run for weeks rise to the top.",
+  },
+  {
+    id: "web_home_05",
+    section: "Website UI: Landing Page & Hero",
+    sentence: "See the hook, pacing and persuasion framework behind why a winning advertisement works.",
+  },
+  {
+    id: "web_home_06",
+    section: "Website UI: Landing Page & Hero",
+    sentence: "Get three ready-to-test variations with copy and a shot-by-shot storyboard tailored for your brand.",
+  },
+  {
+    id: "web_home_07",
+    section: "Website UI: Landing Page Value Postcards",
+    sentence: "Click any collapsed postcard on the homepage to explore features, workflows, and transparent pay-as-you-go value.",
+  },
+  {
+    id: "web_home_08",
+    section: "Website UI: Landing Page Value Postcards",
+    sentence: "Traditional agencies charge steep monthly retainers before you spend a dollar on media, lock you into three to six month minimums, and take weeks to deliver initial drafts.",
+  },
+  {
+    id: "web_home_09",
+    section: "Website UI: Landing Page Value Postcards",
+    sentence: "With AdRadarHQ you start from 1 token (AUD $1 default), move from market research to three campaign variations in minutes, and keep every script forever.",
+  },
+  {
+    id: "web_home_10",
+    section: "Website UI: Landing Page Value Postcards",
+    sentence: "Zero monthly retainers, zero lock-in terms, and zero cancellation penalties, and you own every brief, creative breakdown, and exported production file.",
+  },
+  {
+    id: "web_home_11",
+    section: "Website UI: Landing Page Value Postcards",
+    sentence: "Ad platform algorithms change every week, making static PDF swipe files and generic coaching courses outdated quickly.",
+  },
+  {
+    id: "web_home_12",
+    section: "Website UI: Landing Page Value Postcards",
+    sentence: "AdRadarHQ queries live official ad repositories in your target market and explains the hook, pacing, and persuasion framework behind ads running today.",
+  },
+  {
+    id: "web_home_13",
+    section: "Website UI: Landing Page Value Postcards",
+    sentence: "Longevity is the clearest public market signal of ad performance, helping you model market-tested campaigns instead of guessing from scratch.",
+  },
+  {
+    id: "web_home_14",
+    section: "Website UI: Landing Page Value Postcards",
+    sentence: "Search Facebook, Instagram, TikTok, Google Search, Shopping, Display, and YouTube in one place with repeat lookups returning quickly from 24-hour cache.",
+  },
+  {
+    id: "web_home_15",
+    section: "Website UI: Landing Page Value Postcards",
+    sentence: "Every ad is ranked on a 0 to 100 Winner Matrix combining 40% Brand Fit, 30% Hook Strength, and 30% Longevity & Scale.",
+  },
+  {
+    id: "web_home_16",
+    section: "Website UI: Landing Page Value Postcards",
+    sentence: "Strict originality guardrails ensure AI Creative Remix Studio never copies competitor trademarks or invents unverified claims.",
+  },
+  {
+    id: "web_home_17",
+    section: "Website UI: Landing Page Value Postcards",
+    sentence: "Store up to 25 detailed brand profiles for free, or browse and clone ready-made setups from the Community Brand Library.",
+  },
+  {
+    id: "web_home_18",
+    section: "Website UI: Landing Page Value Postcards",
+    sentence: "Haversine geolocation matching connects you with active independent Ad Agents near your suburb or country who can also recommend vetted local videographers and graphic designers.",
+  },
+  {
+    id: "web_home_19",
+    section: "Website UI: Landing Page Value Postcards",
+    sentence: "Turn research straight into production with one-click script copies, structured CSV spreadsheet exports for video editors, and downloadable text dossiers.",
+  },
+  {
+    id: "web_home_20",
+    section: "Website UI: Landing Page Value Postcards",
+    sentence: "Every paid operation sends a deterministic idempotency key so unstable mobile connections or browser retries never deduct tokens twice.",
+  },
+  // Radar Search Bar, Filters, Process Postcards & Ad Winner Cards
   {
     id: "web_radar_01",
     section: "Website UI: Radar Search & Filter Bar",
@@ -188,7 +333,27 @@ export const WEBSITE_UI_SENTENCES: Array<{
     section: "Website UI: Radar Search & Filter Bar",
     sentence: "Search result images are optional via Search Image View (default 1 token) because some images take a long time to upload and ad analytics, text descriptions, and hashtags matter more than the actual image.",
   },
-  // AI Creative Remix Studio & Variation Editor
+  {
+    id: "web_radar_09",
+    section: "Website UI: Radar Search & Filter Bar",
+    sentence: "Sorting returned ads by Winning score, Most likes, Most views, or Longest ad online is instant and costs zero extra tokens.",
+  },
+  {
+    id: "web_radar_10",
+    section: "Website UI: Radar Search & Filter Bar",
+    sentence: "On Android and iPhone screens, each search result card displays neatly inside a responsive mobile phone frame with SearchMix text export and the View Search Image button directly below.",
+  },
+  {
+    id: "web_radar_11",
+    section: "Website UI: Radar 10-Step Process Guide",
+    sentence: "Follow the 10-step Radar and Remix Studio workflow from brand setup in My Brands through choosing winner filters, searching live ad libraries, sorting results, and remixing creatives.",
+  },
+  {
+    id: "web_radar_12",
+    section: "Website UI: Radar Search & Filter Bar",
+    sentence: "Nobody can have negative tokens — if your account balance is 0 tokens, please buy more tokens in Wallet before launching a paid search.",
+  },
+  // AI Creative Remix Studio, Build Remixed Ad Text & AI Image Prompt
   {
     id: "web_remix_01",
     section: "Website UI: AI Creative Remix Studio",
@@ -209,6 +374,37 @@ export const WEBSITE_UI_SENTENCES: Array<{
     section: "Website UI: AI Creative Remix Studio",
     sentence: "Copy the complete variation script to your clipboard or export a structured CSV spreadsheet for your video editors and UGC creators.",
   },
+  {
+    id: "web_remix_05",
+    section: "Website UI: AI Creative Remix Studio",
+    sentence: "Build Remixed Ad Text transforms the deconstructed hook, pacing, and persuasion framework of the modeled ad into four ready-to-publish ad copy packages tailored for TikTok, Facebook, Instagram, and Google Ads.",
+  },
+  {
+    id: "web_remix_06",
+    section: "Website UI: AI Creative Remix Studio",
+    sentence: "Each remixed ad text card includes a custom headline, a clean direct-response Ad Text Description up to 150 words with zero hashtags in the copy, an AI Image Prompt for Google Gemini, dedicated Brand & Remix Hashtags, and a platform-matched call-to-action.",
+  },
+  {
+    id: "web_remix_07",
+    section: "Website UI: AI Creative Remix Studio",
+    sentence: "Click Copy Prompt on any platform card to copy the Google Gemini AI Image Prompt generated directly underneath the Ad Text Description.",
+  },
+  {
+    id: "web_remix_08",
+    section: "Website UI: AI Creative Remix Studio",
+    sentence: "Download Deconstructed Anatomy text files or press Regenerate variations inside Remix Studio to explore fresh hooks for split-testing.",
+  },
+  // Library
+  {
+    id: "web_library_01",
+    section: "Website UI: Library",
+    sentence: "Unlock saved Previous Searches, community Brand Cards, Remix Studio blueprints, and Remixed Ad Text builds in the Library for instant viewing and text file download.",
+  },
+  {
+    id: "web_library_02",
+    section: "Website UI: Library",
+    sentence: "Your generated remixes and ad texts can be shared publicly in the Library or toggled back to private at any time, while copies already purchased remain accessible to their buyers.",
+  },
   // My Brands & Brand Profile Modal
   {
     id: "web_brands_01",
@@ -225,7 +421,12 @@ export const WEBSITE_UI_SENTENCES: Array<{
     section: "Website UI: My Brands & Brand Modal",
     sentence: "Enable Community Discovery to share your brand card in the global catalog or keep it private to your authenticated workspace.",
   },
-  // Customize Brand Strategy Service
+  {
+    id: "web_brands_04",
+    section: "Website UI: My Brands & Brand Modal",
+    sentence: "Search and clone shared community brands from the Global Brand Library or download complete Brand Profile dossiers as formatted text files.",
+  },
+  // Customize Brand Strategy Service & Ad Agents
   {
     id: "web_customize_01",
     section: "Website UI: Customize Brand Strategy",
@@ -240,6 +441,21 @@ export const WEBSITE_UI_SENTENCES: Array<{
     id: "web_customize_03",
     section: "Website UI: Customize Brand Strategy",
     sentence: "Use the 'Copy Text' button on any Customize strategy reply or submitted brief to copy the entire multi-angle campaign blueprint in one click.",
+  },
+  {
+    id: "web_customize_04",
+    section: "Website UI: Customize Brand Strategy",
+    sentence: "When multiple active Ad Agents are available near your location, you can compare them by distance and select your preferred independent strategist.",
+  },
+  {
+    id: "web_customize_05",
+    section: "Website UI: Customize Brand Strategy",
+    sentence: "Use the optional AI Agent Assistant on the Customize page to interview your goals and pre-fill your brand brief, pain points, and extra strategist notes.",
+  },
+  {
+    id: "web_customize_06",
+    section: "Website UI: Ad Agent Concierge & Contractors",
+    sentence: "Registered Ad Agents can maintain a Contractors Directory with local videographers, graphic designers, and creative specialists alongside recommended service estimates.",
   },
   // Wallet, Token Economy & Monthly Subscription
   {
@@ -262,7 +478,32 @@ export const WEBSITE_UI_SENTENCES: Array<{
     section: "Website UI: Wallet, Tokens & Stripe Tax",
     sentence: "In the Owner Redistribution Breakdown, Super Admin can reset any individual Owner or Email entitlement back to 0 tokens at any time with a two-step Confirm 0 button.",
   },
-  // Footer, Geo & Time Widget, Currency Converter & Legal
+  {
+    id: "web_wallet_05",
+    section: "Website UI: Wallet, Tokens & Stripe Tax",
+    sentence: "Under the Tokens Never Expire Rule, every token purchased or allocated to your wallet remains permanently in your account ledger with zero expiration dates and zero maintenance fees.",
+  },
+  {
+    id: "web_wallet_06",
+    section: "Website UI: Wallet, Tokens & Stripe Tax",
+    sentence: "Use Refresh Tokens to 0 in Wallet only if you intend to permanently clear unused tokens down to 0, as forfeited tokens cannot be recovered, restored, or refunded.",
+  },
+  // Timed Free Access, PWA Install, Currency Converter & Footer
+  {
+    id: "web_app_01",
+    section: "Website UI: Timed Free Access Banner",
+    sentence: "When Timed Free Access is active for eligible countries, the top red banner counts down live while standard self-serve search, remix, and brand tool fees drop to 0 tokens for subscribers.",
+  },
+  {
+    id: "web_app_02",
+    section: "Website UI: Download App (PWA)",
+    sentence: "Install AdRadarHQ as a standalone fullscreen web app on Google Chrome Desktop, Android, or iPhone and iPad directly from the Download App modal without app-store middlemen.",
+  },
+  {
+    id: "web_app_03",
+    section: "Website UI: Currency Converter",
+    sentence: "Open the AUD to USD Currency Converter in the footer to calculate live token and Australian Dollar conversions using daily European Central Bank reference rates via the Frankfurter API.",
+  },
   {
     id: "web_footer_01",
     section: "Website UI: Footer, Geo/Time & Compliance",
@@ -411,22 +652,53 @@ export function buildFaqRagEntries(faqs: FaqItem[]): RagSentenceItem[] {
  */
 export function buildWebsiteAndBaselineAiEntries(): RagSentenceItem[] {
   const now = "2026-11-06T00:00:00.000Z";
-  const webEntries: RagSentenceItem[] = WEBSITE_UI_SENTENCES.map((item) => ({
-    ragId: `rag_${item.id}_en`,
-    sourceType: "WEBSITE_UI",
-    sourceId: item.id,
-    section: item.section,
-    originalText: item.sentence,
-    languageCode: "en",
-    languageName: "English",
-    translatedText: item.sentence,
-    keywords: extractRagKeywords(item.sentence, item.section),
-    isHumanVerified: true,
-    approvalStatus: "approved",
-    contributorEmail: "system@adradarhq.com",
-    createdAt: now,
-    updatedAt: now,
-  }));
+  const seenNormalized = new Set<string>();
+  const webEntries: RagSentenceItem[] = [];
+
+  const pushWebSentence = (id: string, section: string, rawSentence: string) => {
+    const clean = rawSentence.trim();
+    if (!isNaturalHumanSentence(clean)) return;
+    const normKey = normalizeRagComparisonText(clean).toLowerCase();
+    if (seenNormalized.has(normKey)) return;
+    seenNormalized.add(normKey);
+    webEntries.push({
+      ragId: `rag_${id}_en`,
+      sourceType: "WEBSITE_UI",
+      sourceId: id,
+      section,
+      originalText: clean,
+      languageCode: "en",
+      languageName: "English",
+      translatedText: clean,
+      keywords: extractRagKeywords(clean, section),
+      isHumanVerified: true,
+      approvalStatus: "approved",
+      contributorEmail: "system@adradarhq.com",
+      createdAt: now,
+      updatedAt: now,
+    });
+  };
+
+  for (const item of WEBSITE_UI_SENTENCES) {
+    pushWebSentence(item.id, item.section, item.sentence);
+  }
+
+  for (const policy of Object.values(POLICIES)) {
+    policy.sections.forEach((sec, secIdx) => {
+      const blocks = [...sec.paragraphs, ...(sec.bullets ?? [])];
+      let sentCounter = 0;
+      for (const block of blocks) {
+        for (const sent of splitIntoSentences(block)) {
+          sentCounter += 1;
+          pushWebSentence(
+            `policy_${policy.id}_${secIdx + 1}_${sentCounter}`,
+            `Website Policy: ${policy.title} — ${sec.heading}`,
+            sent,
+          );
+        }
+      }
+    });
+  }
 
   const aiEntries: RagSentenceItem[] = BASELINE_AI_WORK_SENTENCES.map((item) => ({
     ragId: `rag_${item.id}_en`,
@@ -504,7 +776,7 @@ export async function harvestLiveAiWorksSentences(): Promise<RagSentenceItem[]> 
         const bodyText = typeof ad.primaryCopy === "string" ? ad.primaryCopy.trim() : "";
         const combined = [headline, bodyText].filter(Boolean).join(" — ");
         const firstSentence = splitIntoSentences(combined)[0] || combined.slice(0, 280);
-        if (firstSentence && firstSentence.length >= 15) {
+        if (firstSentence && firstSentence.length >= 15 && isNaturalHumanSentence(firstSentence)) {
           const sentence = `[${platform} — ${brand}] ${firstSentence}`;
           harvested.push({
             ragId: `rag_live_ad_${doc.id}`,
@@ -538,7 +810,7 @@ export async function harvestLiveAiWorksSentences(): Promise<RagSentenceItem[]> 
           const copy = typeof v.primaryCopy === "string" ? v.primaryCopy : "";
           const firstCopySentence = splitIntoSentences(copy)[0] || copy.slice(0, 240);
           const sentence = `${angle}: "${headline}" — ${firstCopySentence}`.trim();
-          if (sentence.length >= 15) {
+          if (sentence.length >= 15 && isNaturalHumanSentence(sentence)) {
             harvested.push({
               ragId: `rag_live_remix_${doc.id}_${idx}`,
               sourceType: "AI_REMIX",
@@ -629,7 +901,16 @@ export async function getCustomRagEntries(): Promise<RagSentenceItem[]> {
         });
       }
     }
-    return Array.from(byId.values()).sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
+    return Array.from(byId.values())
+      .filter((e) => {
+        if (!isNaturalHumanSentence(e.translatedText)) return false;
+        if (e.originalText && !isNaturalHumanSentence(e.originalText)) return false;
+        if (e.translatedQuestion && !isNaturalHumanSentence(e.translatedQuestion, { minWords: 2, minLength: 8 })) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
   } catch (err) {
     console.warn("[rag-engine] failed to read custom RAG entries from firestore", err);
     return [];
@@ -1082,6 +1363,8 @@ export async function addHumanEditedRagEntry(
     translatedText,
     languageCode: langMeta.code,
     autoTranslatedText: input.autoTranslatedText,
+    question: input.question,
+    translatedQuestion: input.translatedQuestion,
   });
 
   const originalText = originalSourceText || translatedText;
@@ -1183,6 +1466,8 @@ export async function approveRagEntry(
     translatedText: finalText,
     languageCode: target.languageCode,
     autoTranslatedText: input.autoTranslatedText,
+    question: target.question,
+    translatedQuestion: finalQuestion,
   });
 
   const approved: RagSentenceItem = {
@@ -1250,6 +1535,8 @@ export async function updateHumanEditedRagEntry(
     translatedText: nextText,
     languageCode: target.languageCode,
     autoTranslatedText: input.autoTranslatedText,
+    question: target.question,
+    translatedQuestion: input.translatedQuestion ?? target.translatedQuestion,
   });
 
   const isPendingUpdate = !actor.canApprove;
