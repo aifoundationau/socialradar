@@ -18,6 +18,8 @@ import { withTokenGate } from "@/lib/token-ledger";
 import { getSystemConfig } from "@/lib/admin";
 import { isAdAgentPricingRole, isChargingEnabled, resolveServiceCostsForRole } from "@/lib/pricing";
 
+export const maxDuration = 60;
+
 /**
  * Generates 4 platform-tailored social media ad text descriptions (TikTok, Facebook, Instagram & Google Ads),
  * each strictly <= 150 words, from the active Brand Profile + current modeling ad (+ optional deconstruction).

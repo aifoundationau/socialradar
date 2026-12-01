@@ -34,13 +34,13 @@ const MAX_AD_TEXT_WORDS = 150;
 let client: GoogleGenAI | null = null;
 
 function getGemini(): GoogleGenAI {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    console.error("[gemini] GEMINI_API_KEY is not set");
+    throw new UpstreamError("Remixing is not configured yet.");
+  }
   if (!client) {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      console.error("[gemini] GEMINI_API_KEY is not set");
-      throw new UpstreamError("Remixing is not configured yet.");
-    }
-    client = new GoogleGenAI({ apiKey, httpOptions: { timeout: 120_000 } });
+    client = new GoogleGenAI({ apiKey, httpOptions: { timeout: 55_000 } });
   }
   return client;
 }
@@ -117,21 +117,33 @@ export async function generateRemix(ad: NormalizedAd, brand: BrandProfile): Prom
     { text: `BRAND:\n${JSON.stringify(brand, null, 2)}` },
   ];
 
+  const remixModels = Array.from(new Set([MODEL, "gemini-3.8-flash", "gemini-3.5-flash-lite"]));
   let raw: string | undefined;
-  try {
-    const res = await getGemini().models.generateContent({
-      model: MODEL,
-      contents: [{ role: "user", parts }],
-      config: {
-        systemInstruction: SYSTEM_INSTRUCTION,
-        responseMimeType: "application/json",
-        responseJsonSchema: BLUEPRINT_SCHEMA,
-        temperature: 0.9,
-      },
-    });
-    raw = res.text;
-  } catch (err) {
-    console.error("[gemini] generateContent failed", ad.adId, err);
+  let lastErr: unknown;
+  for (const m of remixModels) {
+    try {
+      const res = await getGemini().models.generateContent({
+        model: m,
+        contents: [{ role: "user", parts }],
+        config: {
+          systemInstruction: SYSTEM_INSTRUCTION,
+          responseMimeType: "application/json",
+          responseJsonSchema: BLUEPRINT_SCHEMA,
+          ...(m.includes("3.8") ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+          temperature: 0.9,
+        },
+      });
+      if (res.text) {
+        raw = res.text;
+        break;
+      }
+    } catch (err) {
+      lastErr = err;
+      console.warn("[gemini] generateRemix attempt failed", m, ad.adId, err);
+    }
+  }
+  if (!raw) {
+    console.error("[gemini] generateContent failed", ad.adId, lastErr);
     throw new UpstreamError("The AI remix service didn't respond. Please try again.");
   }
 
@@ -244,21 +256,33 @@ export async function generateRemixedAdTexts(
     { text: `BRAND PROFILE:\n${JSON.stringify(brand, null, 2)}` },
   ];
 
+  const adTextModels = Array.from(new Set([MODEL, "gemini-3.8-flash", "gemini-3.5-flash-lite"]));
   let raw: string | undefined;
-  try {
-    const res = await getGemini().models.generateContent({
-      model: MODEL,
-      contents: [{ role: "user", parts }],
-      config: {
-        systemInstruction: AD_TEXT_SYSTEM_INSTRUCTION,
-        responseMimeType: "application/json",
-        responseJsonSchema: REMIXED_AD_TEXT_SCHEMA,
-        temperature: 0.85,
-      },
-    });
-    raw = res.text;
-  } catch (err) {
-    console.error("[gemini] generateRemixedAdTexts failed", ad.adId, err);
+  let lastErr: unknown;
+  for (const m of adTextModels) {
+    try {
+      const res = await getGemini().models.generateContent({
+        model: m,
+        contents: [{ role: "user", parts }],
+        config: {
+          systemInstruction: AD_TEXT_SYSTEM_INSTRUCTION,
+          responseMimeType: "application/json",
+          responseJsonSchema: REMIXED_AD_TEXT_SCHEMA,
+          ...(m.includes("3.8") ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+          temperature: 0.85,
+        },
+      });
+      if (res.text) {
+        raw = res.text;
+        break;
+      }
+    } catch (err) {
+      lastErr = err;
+      console.warn("[gemini] generateRemixedAdTexts attempt failed", m, ad.adId, err);
+    }
+  }
+  if (!raw) {
+    console.error("[gemini] generateRemixedAdTexts failed", ad.adId, lastErr);
     throw new UpstreamError("The AI ad text builder didn't respond. Please try again.");
   }
 

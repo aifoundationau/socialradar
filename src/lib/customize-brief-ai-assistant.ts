@@ -190,7 +190,7 @@ export function buildDeterministicCustomizeBrief(
 export async function generateCustomizeBriefWithAi(
   input: CustomizeAiAssistInput,
 ): Promise<CustomizeAiAssistResponse> {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     return buildDeterministicCustomizeBrief(input);
   }

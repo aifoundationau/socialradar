@@ -111,7 +111,7 @@ export async function generateCustomizeStaffReply(params: {
   staffNotes?: string;
   customizeDoc?: CustomizeRequestDoc | null;
 }): Promise<AiCustomizeReplyDraftResponse> {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     return buildDeterministicStaffReply(params);
   }

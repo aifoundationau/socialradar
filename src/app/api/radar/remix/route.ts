@@ -15,6 +15,8 @@ import { withTokenGate } from "@/lib/token-ledger";
 import { getSystemConfig } from "@/lib/admin";
 import { isAdAgentPricingRole, isChargingEnabled, resolveServiceCostsForRole } from "@/lib/pricing";
 
+export const maxDuration = 60;
+
 /**
  * Deconstructs a searched ad and writes 3 variations for one of the caller's brands.
  * Uses the SuperAdmin-configured `serviceCosts.aiRemix` / `adAgentServiceCosts.aiRemix` token amount.
