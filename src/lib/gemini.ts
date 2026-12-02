@@ -19,6 +19,7 @@ import { UpstreamError } from "./token-ledger";
 import {
   buildRemixedAdHashtags,
   buildRemixedAdImagePrompt,
+  buildRemixedAdImagePromptWithText,
   extractInlineHashtags,
   stripHashtagsFromAdText,
 } from "./hashtag-engine";
@@ -166,7 +167,9 @@ const AD_TEXT_SYSTEM_INSTRUCTION = `You are a senior paid social and search dire
 Strict platform & quality rules:
 1. HARD LENGTH CAP: Every single \`adText\` MUST be 150 words or fewer (target 60–130 words; never exceed 150 words).
 2. NO HASHTAGS IN AD TEXT: NEVER include any hashtags (\`#...\`) inside \`adText\`, \`headline\`, or \`aiImagePrompt\` for ANY platform. \`adText\` must be 100% pure ad copy with zero \`#\` tags.
-3. DEDICATED GOOGLE GEMINI IMAGE PROMPT (\`aiImagePrompt\`): For EVERY platform (\`tiktok\`, \`facebook\`, \`instagram\`, \`googleAds\`), write a descriptive 2–3 sentence visual prompt (40–110 words, plain text, zero hashtags) that the user can paste into Google Gemini to generate a high-converting advertisement image matching that platform's framing/style (9:16 vertical UGC/creator hero for TikTok, 4:5 Feed hero for Facebook, 4:5/9:16 editorial visual for Instagram, 16:9/1.91:1 clean commercial display hero for Google Ads), illustrating the BRAND's product/service and the remixed headline and copy without gibberish text overlays or watermarks.
+3. TWO DEDICATED GOOGLE GEMINI IMAGE PROMPTS (\`aiImagePrompt\` AND \`aiImagePromptWithText\`): For EVERY platform (\`tiktok\`, \`facebook\`, \`instagram\`, \`googleAds\`), write TWO descriptive visual prompts (40–110 words each, plain text, zero hashtags), both tailored to that platform's framing (9:16 vertical UGC/creator hero for TikTok, 4:5 Feed hero for Facebook, 4:5/9:16 editorial visual for Instagram, 16:9/1.91:1 clean display hero for Google Ads):
+   - \`aiImagePrompt\` (**without text**): A pure visual scene prompt explicitly instructing Google Gemini to render **NO text, NO words, NO letters, and NO watermarks** anywhere in the image.
+   - \`aiImagePromptWithText\` (**with product title text**): An advertisement layout prompt instructing Google Gemini to prominently and cleanly render a legible title overlay for the exact product/service the user wishes to sell from the BRAND profile (\`brandName\` / \`productServiceDescription\`) inside a clean negative-space zone, without cluttered extra filler text or watermarks.
 4. DEDICATED HASHTAGS ARRAY (\`hashtags\`): For EVERY platform (\`tiktok\`, \`facebook\`, \`instagram\`, \`googleAds\`), output 6 to 8 relevant \`#PascalCase\` hashtags tailored to the BRAND, its unique mechanism/offer, target audience, pain points, the new remix hook, and that platform's discovery intent.
 5. Adapt the proven persuasion mechanics and hook structure of the source modeling ad to the BRAND's product, target audience, pain points, unique mechanism/USPs, offer, and tone of voice.
 6. Never copy the source competitor's brand names, trademarks, or specific wording, and never invent prices, stats, reviews, certifications, or guarantees absent from the BRAND profile.
@@ -327,12 +330,23 @@ export async function generateRemixedAdTexts(
         brand,
         existingPrompt: draft.aiImagePrompt ? sanitizeText(draft.aiImagePrompt) : null,
       });
+      const aiImagePromptWithText = buildRemixedAdImagePromptWithText({
+        platform,
+        platformLabel,
+        brandName: brand.brandName,
+        headline,
+        adText,
+        cta,
+        brand,
+        existingPrompt: draft.aiImagePromptWithText ? sanitizeText(draft.aiImagePromptWithText) : null,
+      });
       return RemixedAdTextItemSchema.parse({
         platform,
         platformLabel,
         headline,
         adText,
         aiImagePrompt,
+        aiImagePromptWithText,
         hashtags,
         cta,
         wordCount,

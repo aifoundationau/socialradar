@@ -9,7 +9,12 @@ import {
   triggerDeconstructFileDownload,
 } from "@/lib/deconstruct-text-file";
 import { formatTokenEstimateHover } from "@/lib/pricing";
-import { buildRemixedAdHashtags, buildRemixedAdImagePrompt, stripHashtagsFromAdText } from "@/lib/hashtag-engine";
+import {
+  buildRemixedAdHashtags,
+  buildRemixedAdImagePrompt,
+  buildRemixedAdImagePromptWithText,
+  stripHashtagsFromAdText,
+} from "@/lib/hashtag-engine";
 import { TONE_LABELS } from "@/components/brands/BrandForm";
 import { CostTag } from "@/components/ui/CostTag";
 import { Icon } from "@/components/ui/Icon";
@@ -69,9 +74,14 @@ function resolveCardHashtags(
   });
 }
 
-function remixedAdTextBlock(item: RemixedAdTextItem, hashtags: string[], aiImagePrompt: string) {
+function remixedAdTextBlock(
+  item: RemixedAdTextItem,
+  hashtags: string[],
+  aiImagePromptWithText: string,
+  aiImagePromptNoText: string,
+) {
   const cleanCopy = stripHashtagsFromAdText(item.adText);
-  return `${item.platformLabel} (${item.wordCount}/150 words)\nHeadline: ${item.headline}\nCTA: ${item.cta}\n\n${cleanCopy}\n\nAI Image Prompt (Use in Google Gemini):\n${aiImagePrompt}\n\nHashtags: ${hashtags.join(" ")}`;
+  return `${item.platformLabel} (${item.wordCount}/150 words)\nHeadline: ${item.headline}\nCTA: ${item.cta}\n\nAd Text Description:\n${cleanCopy}\n\nHashtags:\n${hashtags.join(" ")}\n\nAI Image Prompt (Use in Google Gemini with text):\n${aiImagePromptWithText}\n\nAI Image Prompt (Use in Google Gemini and without text):\n${aiImagePromptNoText}`;
 }
 
 function Toast({ message }: { message: string | null }) {
@@ -234,31 +244,34 @@ export function RemixStudio({
     }
   }
 
-  async function copyAdTextItem(item: RemixedAdTextItem, hashtags: string[], aiImagePrompt: string) {
+  async function copyAdTextItem(
+    item: RemixedAdTextItem,
+    hashtags: string[],
+    aiImagePromptWithText: string,
+    aiImagePromptNoText: string,
+  ) {
     try {
-      await navigator.clipboard.writeText(remixedAdTextBlock(item, hashtags, aiImagePrompt));
+      await navigator.clipboard.writeText(
+        remixedAdTextBlock(item, hashtags, aiImagePromptWithText, aiImagePromptNoText),
+      );
       notify(`${item.platformLabel} remixed ad text copied`);
     } catch {
       notify("Couldn't reach the clipboard");
     }
   }
 
-  async function copyAdImagePrompt(item: RemixedAdTextItem, promptText: string) {
+  async function copyAdSection(
+    item: RemixedAdTextItem,
+    section: "headline" | "body" | "hashtags" | "with-text" | "no-text",
+    toastLabel: string,
+    text: string,
+  ) {
     try {
-      await navigator.clipboard.writeText(promptText);
-      setCopiedPromptPlatform(item.platform);
+      await navigator.clipboard.writeText(text);
+      setCopiedPromptPlatform(`${item.platform}:${section}`);
       clearTimeout(promptTimer.current);
       promptTimer.current = setTimeout(() => setCopiedPromptPlatform(null), 1800);
-      notify(`${item.platformLabel} AI image prompt copied`);
-    } catch {
-      notify("Couldn't reach the clipboard");
-    }
-  }
-
-  async function copyAdHashtags(platformLabel: string, hashtags: string[]) {
-    try {
-      await navigator.clipboard.writeText(hashtags.join(" "));
-      notify(`${platformLabel} hashtags copied`);
+      notify(`${item.platformLabel} ${toastLabel} copied`);
     } catch {
       notify("Couldn't reach the clipboard");
     }
@@ -269,7 +282,7 @@ export function RemixStudio({
     const full = remixedAdText.items
       .map((item) => {
         const cleanAdText = stripHashtagsFromAdText(item.adText);
-        const imagePrompt = buildRemixedAdImagePrompt({
+        const promptArgs = {
           platform: item.platform,
           platformLabel: item.platformLabel,
           brandName: remixedAdText.brandName || brand?.brandName || "",
@@ -277,12 +290,20 @@ export function RemixStudio({
           adText: cleanAdText,
           cta: item.cta,
           brand,
+        };
+        const imagePromptWithText = buildRemixedAdImagePromptWithText({
+          ...promptArgs,
+          existingPrompt: item.aiImagePromptWithText,
+        });
+        const imagePromptNoText = buildRemixedAdImagePrompt({
+          ...promptArgs,
           existingPrompt: item.aiImagePrompt,
         });
         return remixedAdTextBlock(
           item,
           resolveCardHashtags(item, brand, remixedAdText.brandName, ad, remix),
-          imagePrompt,
+          imagePromptWithText,
+          imagePromptNoText,
         );
       })
       .join("\n\n---\n\n");
@@ -502,12 +523,14 @@ export function RemixStudio({
                   <strong className="text-on-surface">Build Remixed Ad Text</strong> transforms the deconstructed hook,
                   pacing, and persuasion framework of the modeled ad into four ready-to-publish ad copy packages
                   tailored to <strong className="text-on-surface">{brand.brandName}</strong> — one each for TikTok,
-                  Facebook, Instagram, and Google Ads. Each platform card includes a custom headline, a clean
-                  direct-response <strong className="text-on-surface">Ad Text Description</strong> (strictly up to 150
-                  words with zero hashtags in the copy), a dedicated{" "}
-                  <strong className="text-on-surface">AI Image Prompt</strong> you can use in Google Gemini to generate
-                  an advertisement image, a separate <strong className="text-on-surface">Hashtags</strong> section
-                  powered by the Brand &amp; Remix Hashtag Algorithm, and a platform-matched call-to-action.
+                  Facebook, Instagram, and Google Ads. Each platform card includes a separate copyable{" "}
+                  <strong className="text-on-surface">Headline</strong>, a clean direct-response{" "}
+                  <strong className="text-on-surface">Ad Text Description</strong> (strictly up to 150 words with zero
+                  hashtags in the copy), dedicated <strong className="text-on-surface">Hashtags</strong> powered by the
+                  Brand &amp; Remix Hashtag Algorithm, two Google Gemini{" "}
+                  <strong className="text-on-surface">AI Image Prompts</strong> (
+                  <strong className="text-on-surface">with product title text</strong> and{" "}
+                  <strong className="text-on-surface">without text</strong>), and a platform-matched call-to-action.
                 </p>
               </div>
               <div className="flex w-full justify-center pt-1">
@@ -637,7 +660,7 @@ export function RemixStudio({
                 {remixedAdText.items.map((item) => {
                   const keySlug = item.platform.toLowerCase();
                   const cleanAdText = stripHashtagsFromAdText(item.adText);
-                  const imagePrompt = buildRemixedAdImagePrompt({
+                  const promptArgs = {
                     platform: item.platform,
                     platformLabel: item.platformLabel,
                     brandName: remixedAdText.brandName || brand?.brandName || "",
@@ -645,8 +668,20 @@ export function RemixStudio({
                     adText: cleanAdText,
                     cta: item.cta,
                     brand,
+                  };
+                  const imagePromptWithText = buildRemixedAdImagePromptWithText({
+                    ...promptArgs,
+                    existingPrompt: item.aiImagePromptWithText,
+                  });
+                  const imagePromptNoText = buildRemixedAdImagePrompt({
+                    ...promptArgs,
                     existingPrompt: item.aiImagePrompt,
                   });
+                  const headlineCopied = copiedPromptPlatform === `${item.platform}:headline`;
+                  const bodyCopied = copiedPromptPlatform === `${item.platform}:body`;
+                  const hashtagsCopied = copiedPromptPlatform === `${item.platform}:hashtags`;
+                  const withTextCopied = copiedPromptPlatform === `${item.platform}:with-text`;
+                  const noTextCopied = copiedPromptPlatform === `${item.platform}:no-text`;
                   const hashtags = resolveCardHashtags(
                     item,
                     brand,
@@ -676,62 +711,85 @@ export function RemixStudio({
                         </div>
                         <button
                           type="button"
-                          onClick={() => void copyAdTextItem(item, hashtags, imagePrompt)}
+                          onClick={() =>
+                            void copyAdTextItem(item, hashtags, imagePromptWithText, imagePromptNoText)
+                          }
                           data-agent-id={`copy-remixed-ad-text-${keySlug}`}
                           data-testid={`copy-remixed-ad-text-${keySlug}`}
-                          aria-label={`Copy ${item.platformLabel} remixed ad text`}
+                          aria-label={`Copy all ${item.platformLabel} remixed ad sections`}
                           className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-surface-container-high px-2.5 py-1 font-mono text-[11px] font-medium text-on-surface-variant transition hover:border-primary/40 hover:text-primary cursor-pointer"
                         >
                           <Icon name="copy" className="size-3" />
-                          <span>Copy</span>
+                          <span>Copy All</span>
                         </button>
                       </div>
-                      <div>
-                        <p className="font-mono text-[10px] uppercase tracking-wider text-outline">Headline</p>
-                        <p className="mt-0.5 text-compact font-semibold text-on-surface">{item.headline}</p>
+                      {/* 1. Headline */}
+                      <div
+                        data-agent-id={`remixed-ad-text-headline-${keySlug}`}
+                        data-testid={`remixed-ad-text-headline-${keySlug}`}
+                        className="rounded-lg border border-white/[0.06] bg-surface-container-high/50 p-2.5 space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="font-mono text-[10px] uppercase tracking-wider text-outline">Headline</p>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void copyAdSection(item, "headline", "headline", item.headline)
+                            }
+                            data-agent-id={`copy-remixed-ad-headline-${keySlug}`}
+                            data-testid={`copy-remixed-ad-headline-${keySlug}`}
+                            aria-label={`Copy ${item.platformLabel} headline`}
+                            className="inline-flex items-center gap-1 rounded border border-white/10 bg-surface-container-high px-2 py-0.5 font-mono text-[10px] font-medium text-on-surface-variant transition hover:border-primary/40 hover:text-primary cursor-pointer"
+                          >
+                            <Icon
+                              name={headlineCopied ? "checkCircle" : "copy"}
+                              className={`size-3 ${headlineCopied ? "text-secondary" : ""}`}
+                            />
+                            <span>{headlineCopied ? "Copied" : "Copy"}</span>
+                          </button>
+                        </div>
+                        <p className="text-compact font-semibold text-on-surface">{item.headline}</p>
                       </div>
-                      <div className="flex-1">
-                        <p className="font-mono text-[10px] uppercase tracking-wider text-outline">Ad Text Description</p>
+                      {/* 2. Ad Text Description */}
+                      <div
+                        data-agent-id={`remixed-ad-text-body-wrap-${keySlug}`}
+                        data-testid={`remixed-ad-text-body-wrap-${keySlug}`}
+                        className="flex-1 rounded-lg border border-white/[0.06] bg-surface-container-high/50 p-2.5 space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="font-mono text-[10px] uppercase tracking-wider text-outline">
+                            Ad Text Description
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void copyAdSection(item, "body", "ad text description", cleanAdText)
+                            }
+                            data-agent-id={`copy-remixed-ad-body-${keySlug}`}
+                            data-testid={`copy-remixed-ad-body-${keySlug}`}
+                            aria-label={`Copy ${item.platformLabel} ad text description`}
+                            className="inline-flex items-center gap-1 rounded border border-white/10 bg-surface-container-high px-2 py-0.5 font-mono text-[10px] font-medium text-on-surface-variant transition hover:border-primary/40 hover:text-primary cursor-pointer"
+                          >
+                            <Icon
+                              name={bodyCopied ? "checkCircle" : "copy"}
+                              className={`size-3 ${bodyCopied ? "text-secondary" : ""}`}
+                            />
+                            <span>{bodyCopied ? "Copied" : "Copy"}</span>
+                          </button>
+                        </div>
                         <p
                           data-agent-id={`remixed-ad-text-body-${keySlug}`}
                           data-testid={`remixed-ad-text-body-${keySlug}`}
-                          className="mt-1 whitespace-pre-line text-compact leading-relaxed text-on-surface-variant"
+                          className="whitespace-pre-line text-compact leading-relaxed text-on-surface-variant"
                         >
                           {cleanAdText}
                         </p>
                       </div>
-                      <div
-                        data-agent-id={`remixed-ad-text-image-prompt-${keySlug}`}
-                        data-testid={`remixed-ad-text-image-prompt-${keySlug}`}
-                        className="rounded-lg border border-primary/25 bg-primary/5 p-3 space-y-1.5"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-primary">
-                            AI Image Prompt (Use in Google Gemini)
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => void copyAdImagePrompt(item, imagePrompt)}
-                            data-agent-id={`copy-remixed-ad-image-prompt-${keySlug}`}
-                            data-testid={`copy-remixed-ad-image-prompt-${keySlug}`}
-                            aria-label={`Copy ${item.platformLabel} AI image prompt`}
-                            className="inline-flex items-center gap-1 rounded border border-primary/30 bg-surface-container-high px-2 py-0.5 font-mono text-[10px] font-medium text-primary transition hover:border-primary/60 hover:bg-primary/10 cursor-pointer"
-                          >
-                            <Icon
-                              name={copiedPromptPlatform === item.platform ? "checkCircle" : "copy"}
-                              className={`size-3 ${copiedPromptPlatform === item.platform ? "text-secondary" : ""}`}
-                            />
-                            <span>{copiedPromptPlatform === item.platform ? "Copied Prompt" : "Copy Prompt"}</span>
-                          </button>
-                        </div>
-                        <p className="whitespace-pre-line text-compact leading-relaxed text-on-surface">
-                          {imagePrompt}
-                        </p>
-                      </div>
+                      {/* 3. Hashtags */}
                       <div
                         data-agent-id={`remixed-ad-text-hashtags-${keySlug}`}
                         data-testid={`remixed-ad-text-hashtags-${keySlug}`}
-                        className="border-t border-white/[0.06] pt-2.5 space-y-1.5"
+                        className="rounded-lg border border-white/[0.06] bg-surface-container-high/50 p-2.5 space-y-1.5"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <p className="font-mono text-[10px] uppercase tracking-wider text-outline">
@@ -739,14 +797,19 @@ export function RemixStudio({
                           </p>
                           <button
                             type="button"
-                            onClick={() => void copyAdHashtags(item.platformLabel, hashtags)}
+                            onClick={() =>
+                              void copyAdSection(item, "hashtags", "hashtags", hashtags.join(" "))
+                            }
                             data-agent-id={`copy-remixed-ad-hashtags-${keySlug}`}
                             data-testid={`copy-remixed-ad-hashtags-${keySlug}`}
                             aria-label={`Copy ${item.platformLabel} hashtags`}
                             className="inline-flex items-center gap-1 rounded border border-white/10 bg-surface-container-high px-2 py-0.5 font-mono text-[10px] font-medium text-on-surface-variant transition hover:border-secondary/40 hover:text-secondary cursor-pointer"
                           >
-                            <Icon name="copy" className="size-3" />
-                            <span>Copy Hashtags</span>
+                            <Icon
+                              name={hashtagsCopied ? "checkCircle" : "copy"}
+                              className={`size-3 ${hashtagsCopied ? "text-secondary" : ""}`}
+                            />
+                            <span>{hashtagsCopied ? "Copied" : "Copy"}</span>
                           </button>
                         </div>
                         <div className="flex flex-wrap gap-1.5">
@@ -759,6 +822,78 @@ export function RemixStudio({
                             </span>
                           ))}
                         </div>
+                      </div>
+                      {/* 4. AI Image Prompt (Use in Google Gemini with text) */}
+                      <div
+                        data-agent-id={`remixed-ad-text-image-prompt-with-text-${keySlug}`}
+                        data-testid={`remixed-ad-text-image-prompt-with-text-${keySlug}`}
+                        className="rounded-lg border border-secondary/25 bg-secondary/5 p-3 space-y-1.5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-secondary">
+                            AI Image Prompt (Use in Google Gemini with text)
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void copyAdSection(
+                                item,
+                                "with-text",
+                                "AI image prompt (with text)",
+                                imagePromptWithText,
+                              )
+                            }
+                            data-agent-id={`copy-remixed-ad-image-prompt-with-text-${keySlug}`}
+                            data-testid={`copy-remixed-ad-image-prompt-with-text-${keySlug}`}
+                            aria-label={`Copy ${item.platformLabel} AI image prompt with product title text`}
+                            className="inline-flex items-center gap-1 rounded border border-secondary/30 bg-surface-container-high px-2 py-0.5 font-mono text-[10px] font-medium text-secondary transition hover:border-secondary/60 hover:bg-secondary/10 cursor-pointer"
+                          >
+                            <Icon
+                              name={withTextCopied ? "checkCircle" : "copy"}
+                              className={`size-3 ${withTextCopied ? "text-primary" : ""}`}
+                            />
+                            <span>{withTextCopied ? "Copied" : "Copy"}</span>
+                          </button>
+                        </div>
+                        <p className="whitespace-pre-line text-compact leading-relaxed text-on-surface">
+                          {imagePromptWithText}
+                        </p>
+                      </div>
+                      {/* 5. AI Image Prompt (Use in Google Gemini and without text) */}
+                      <div
+                        data-agent-id={`remixed-ad-text-image-prompt-${keySlug}`}
+                        data-testid={`remixed-ad-text-image-prompt-${keySlug}`}
+                        className="rounded-lg border border-primary/25 bg-primary/5 p-3 space-y-1.5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-primary">
+                            AI Image Prompt (Use in Google Gemini and without text)
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void copyAdSection(
+                                item,
+                                "no-text",
+                                "AI image prompt (without text)",
+                                imagePromptNoText,
+                              )
+                            }
+                            data-agent-id={`copy-remixed-ad-image-prompt-${keySlug}`}
+                            data-testid={`copy-remixed-ad-image-prompt-${keySlug}`}
+                            aria-label={`Copy ${item.platformLabel} AI image prompt without text`}
+                            className="inline-flex items-center gap-1 rounded border border-primary/30 bg-surface-container-high px-2 py-0.5 font-mono text-[10px] font-medium text-primary transition hover:border-primary/60 hover:bg-primary/10 cursor-pointer"
+                          >
+                            <Icon
+                              name={noTextCopied ? "checkCircle" : "copy"}
+                              className={`size-3 ${noTextCopied ? "text-secondary" : ""}`}
+                            />
+                            <span>{noTextCopied ? "Copied" : "Copy"}</span>
+                          </button>
+                        </div>
+                        <p className="whitespace-pre-line text-compact leading-relaxed text-on-surface">
+                          {imagePromptNoText}
+                        </p>
                       </div>
                       <div className="border-t border-white/[0.06] pt-2 flex items-center justify-between gap-2">
                         <span className="font-mono text-[10px] uppercase tracking-wider text-outline">CTA</span>

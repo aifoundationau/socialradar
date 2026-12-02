@@ -281,20 +281,41 @@ const TONE_VISUAL_STYLE: Record<string, string> = {
   EDUCATIONAL: "crisp instructional split-scene visual clarity with clean step-by-step staging",
 };
 
-/**
- * Normalizes an AI-generated Google Gemini image prompt or synthesizes a deterministic
- * platform-tailored prompt from the brand, headline, ad copy, and CTA so every card
- * always provides a ready-to-paste visual prompt under Ad Text Description.
- */
-export function buildRemixedAdImagePrompt(params: BuildRemixedAdImagePromptParams): string {
-  const cleanExisting = stripHashtagsFromAdText(params.existingPrompt ?? "")
-    .replace(/\*\*(.*?)\*\*/g, "$1")
+/** Extracts a concise, sale-ready product title from the Brand Profile for visual title overlays. */
+export function deriveProductDisplayTitle(
+  brandName: string,
+  brand?: Partial<BrandProfile> | null,
+  headline?: string,
+): string {
+  const cleanBrand = stripHashtagsFromAdText(brand?.brandName || brandName || "").replace(/\s+/g, " ").trim();
+  const rawDesc = stripHashtagsFromAdText(brand?.productServiceDescription || "")
     .replace(/\s+/g, " ")
     .trim();
-  if (cleanExisting.length >= 15) {
-    return cleanExisting.slice(0, 1500);
+  const firstClause = rawDesc
+    ? rawDesc.split(/[.!?;—\n]/)[0]?.trim() || rawDesc
+    : "";
+  const strippedDesc = firstClause
+    .replace(/^(?:we offer|our brand provides|selling|providing)\s+/i, "")
+    .trim();
+  let conciseProduct = strippedDesc;
+  if (strippedDesc.length > 48) {
+    conciseProduct = strippedDesc.slice(0, 48).replace(/\s+\S*$/, "").trim();
   }
+  conciseProduct = conciseProduct
+    .replace(/\b(?:that|which|who|for|with|and|or|to|in|on|of|the|a|an)$/i, "")
+    .replace(/[,:\s-]+$/g, "")
+    .trim();
 
+  if (cleanBrand && conciseProduct && !conciseProduct.toLowerCase().includes(cleanBrand.toLowerCase())) {
+    const combined = `${cleanBrand} — ${conciseProduct}`;
+    return combined.length <= 76 ? combined : cleanBrand;
+  }
+  if (cleanBrand) return cleanBrand.slice(0, 72);
+  if (conciseProduct) return conciseProduct.slice(0, 72);
+  return stripHashtagsFromAdText(headline || "Featured Product").slice(0, 72) || "Featured Product";
+}
+
+function buildAdPromptVisualContext(params: BuildRemixedAdImagePromptParams) {
   const brandName = (params.brand?.brandName || params.brandName || "this brand").trim();
   const cleanHeadline = stripHashtagsFromAdText(params.headline).replace(/\s+/g, " ").trim();
   const cleanCopy = stripHashtagsFromAdText(params.adText).replace(/\s+/g, " ").trim();
@@ -312,21 +333,82 @@ export function buildRemixedAdImagePrompt(params: BuildRemixedAdImagePromptParam
     (params.brand?.toneOfVoice && TONE_VISUAL_STYLE[params.brand.toneOfVoice]) ||
     "clean photorealistic commercial advertising photography";
   const ctaNote = params.cta ? ` leading viewers cleanly toward a "${params.cta.trim()}" call to action` : "";
+  const productTitle = deriveProductDisplayTitle(brandName, params.brand, cleanHeadline);
+  return { brandName, cleanHeadline, copyHook, productContext, visualStyle, ctaNote, productTitle };
+}
+
+/**
+ * Version 1: AI Image Prompt (Use in Google Gemini and without text).
+ * Normalizes an AI-generated Google Gemini image prompt or synthesizes a deterministic
+ * pure-visual advertisement image prompt with strictly ZERO text, words, or typography.
+ */
+export function buildRemixedAdImagePrompt(params: BuildRemixedAdImagePromptParams): string {
+  const cleanExisting = stripHashtagsFromAdText(params.existingPrompt ?? "")
+    .replace(/\*\*(.*?)\*\*/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (cleanExisting.length >= 15) {
+    const hasNoTextClause = /\bno\s+(?:embedded\s+|baked-in\s+|overlay\s+|rendered\s+)?text\b|without\s+(?:any\s+)?text|zero\s+text/i.test(cleanExisting);
+    const enriched = hasNoTextClause
+      ? cleanExisting
+      : `${cleanExisting.replace(/[.]+$/, "")}. Strict rule: render NO text, NO words, NO letters, and NO typography anywhere in the image.`;
+    return enriched.slice(0, 1500);
+  }
+
+  const { brandName, cleanHeadline, copyHook, productContext, visualStyle, ctaNote } =
+    buildAdPromptVisualContext(params);
 
   let prompt: string;
   switch (params.platform) {
     case "TIKTOK":
-      prompt = `Create a scroll-stopping 9:16 vertical TikTok advertisement image for ${brandName} showcasing ${productContext}. Visually capture the hook "${cleanHeadline}" and story "${copyHook}" using ${visualStyle}, expressive close-up subject framing, and clean upper and lower negative space safe zones for native overlays${ctaNote}. No embedded watermarks or distorted text.`;
+      prompt = `Create a scroll-stopping 9:16 vertical TikTok advertisement image for ${brandName} showcasing ${productContext}. Visually capture the mood of "${cleanHeadline}" and "${copyHook}" using ${visualStyle}, expressive close-up subject framing, and clean upper/lower negative space${ctaNote}. Strict rule: pure visual image only — render NO text, NO words, NO letters, NO captions, and NO watermarks anywhere in the image.`;
       break;
     case "FACEBOOK":
-      prompt = `Create a high-converting 4:5 vertical Facebook Feed advertisement image for ${brandName} featuring ${productContext}. Illustrate "${cleanHeadline}" and the core promise "${copyHook}" with ${visualStyle}, strong above-the-fold focal clarity, relatable customer or product outcome framing${ctaNote}, and balanced composition. Photorealistic, clean, no cluttered baked-in text or watermarks.`;
+      prompt = `Create a high-converting 4:5 vertical Facebook Feed advertisement image for ${brandName} featuring ${productContext}. Visually express the story "${cleanHeadline}" and outcome "${copyHook}" with ${visualStyle}, strong focal clarity, relatable product-in-use emotion${ctaNote}, and clean balanced framing. Strict rule: pure visual image only — render NO text, NO words, NO letters, and NO watermarks anywhere in the image.`;
       break;
     case "INSTAGRAM":
-      prompt = `Create a polished 4:5 Instagram Feed and Reels cover advertisement image for ${brandName} highlighting ${productContext}. Translate the concept "${cleanHeadline}" and "${copyHook}" through ${visualStyle}, cohesive modern color grading, tactile depth of field, and an aspirational hero composition${ctaNote}. High-resolution commercial finish without logos glitches or watermarks.`;
+      prompt = `Create a polished 4:5 Instagram Feed and Reels cover advertisement image for ${brandName} highlighting ${productContext}. Visually translate "${cleanHeadline}" and "${copyHook}" through ${visualStyle}, modern color grading, tactile depth of field, and an aspirational hero composition${ctaNote}. Strict rule: pure visual image only — render NO text, NO words, NO letters, and NO watermarks anywhere in the image.`;
       break;
     case "GOOGLE_ADS":
     default:
-      prompt = `Create a crisp 16:9 widescreen Google Performance Max and Display advertisement image for ${brandName} presenting ${productContext}. Communicate "${cleanHeadline}" and "${copyHook}" using ${visualStyle}, sharp subject isolation on an uncluttered studio or real-world backdrop, and trustworthy high-intent visual hierarchy${ctaNote}. Clean commercial asset without watermarks or unreadable text.`;
+      prompt = `Create a crisp 16:9 widescreen Google Performance Max and Display advertisement image for ${brandName} presenting ${productContext}. Visually communicate "${cleanHeadline}" and "${copyHook}" using ${visualStyle} and sharp subject isolation on an uncluttered commercial backdrop${ctaNote}. Strict rule: pure visual image only — render NO text, NO words, NO letters, and NO watermarks anywhere in the image.`;
+      break;
+  }
+
+  return prompt.replace(/\s+/g, " ").trim().slice(0, 1500);
+}
+
+/**
+ * Version 2: AI Image Prompt (Use in Google Gemini with text).
+ * Generates a Google Gemini advertisement image prompt that incorporates a crisp,
+ * legible title overlay for the product the user wishes to sell.
+ */
+export function buildRemixedAdImagePromptWithText(params: BuildRemixedAdImagePromptParams): string {
+  const cleanExisting = stripHashtagsFromAdText(params.existingPrompt ?? "")
+    .replace(/\*\*(.*?)\*\*/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (cleanExisting.length >= 15) {
+    return cleanExisting.slice(0, 1500);
+  }
+
+  const { brandName, cleanHeadline, copyHook, productContext, visualStyle, ctaNote, productTitle } =
+    buildAdPromptVisualContext(params);
+
+  let prompt: string;
+  switch (params.platform) {
+    case "TIKTOK":
+      prompt = `Create a 9:16 vertical TikTok advertisement image for ${brandName} showcasing ${productContext} with a clean graphic title overlay. Keep the top safe zone uncluttered and place the exact bold, high-contrast product title text "${productTitle}" in modern sans-serif typography above the hero subject, visually illustrating "${cleanHeadline}" and "${copyHook}" with ${visualStyle}${ctaNote}. Render only that single crisp product title cleanly with zero typos or extra watermarks.`;
+      break;
+    case "FACEBOOK":
+      prompt = `Create a high-converting 4:5 vertical Facebook Feed advertisement image for ${brandName} featuring ${productContext} with a clean editorial product title banner. Reserve clean negative space along the upper-left area displaying the exact bold, sharp product title "${productTitle}", paired with ${visualStyle} showing the product outcome for "${cleanHeadline}" (${copyHook})${ctaNote}. Keep typography minimal, legible, and free of any extra filler text or watermarks.`;
+      break;
+    case "INSTAGRAM":
+      prompt = `Create a design-forward 4:5 Instagram Feed and Reels cover advertisement image for ${brandName} spotlighting ${productContext} with luxury magazine typography. Feature the exact clean, high-contrast product title text "${productTitle}" framed cleanly above the focal product shot matching ${visualStyle} and the story "${cleanHeadline}" — ${copyHook}${ctaNote}. Crisp lettering only for the product title, with zero extra clutter or watermarks.`;
+      break;
+    case "GOOGLE_ADS":
+    default:
+      prompt = `Create a crisp 16:9 widescreen Google Performance Max and Display advertisement image for ${brandName} presenting ${productContext} with a bold commercial title lockup. Place the exact clean, highly legible product title text "${productTitle}" on a smooth negative-space panel beside the isolated product hero (${visualStyle}, illustrating "${cleanHeadline}" and "${copyHook}")${ctaNote}. Display only that exact product title clearly without extra fine print or watermarks.`;
       break;
   }
 

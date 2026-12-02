@@ -831,12 +831,22 @@ try {
       cta: "Shop now",
       brand: brandInput("Acme Cold Brew"),
     });
+    const aiImagePromptWithText = hashtagEngine.buildRemixedAdImagePromptWithText({
+      platform,
+      platformLabel: label,
+      brandName: "Acme Cold Brew",
+      headline: "Cafe-Grade Cold Brew in 30 Seconds",
+      adText: cleanEnforcedCopy,
+      cta: "Shop now",
+      brand: brandInput("Acme Cold Brew"),
+    });
     const parsedItem = contracts.RemixedAdTextItemSchema.safeParse({
       platform,
       platformLabel: label,
       headline: "Cafe-Grade Cold Brew in 30 Seconds",
       adText: cleanEnforcedCopy,
       aiImagePrompt,
+      aiImagePromptWithText,
       hashtags: tags,
       cta: "Shop now",
       wordCount: enforcedWords,
@@ -845,12 +855,15 @@ try {
       platform,
       tags,
       aiImagePrompt,
+      aiImagePromptWithText,
       ok:
         parsedItem.success &&
         tags.length >= 6 &&
         tags.length <= 8 &&
         aiImagePrompt.length >= 40 &&
-        !aiImagePrompt.includes("#"),
+        !aiImagePrompt.includes("#") &&
+        aiImagePromptWithText.length >= 40 &&
+        !aiImagePromptWithText.includes("#"),
     };
   });
   check(

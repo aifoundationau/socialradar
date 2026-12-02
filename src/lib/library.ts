@@ -34,6 +34,7 @@ import { buildDeconstructTextFileContent, getDeconstructFileName } from "./decon
 import {
   buildRemixedAdHashtags,
   buildRemixedAdImagePrompt,
+  buildRemixedAdImagePromptWithText,
   extractInlineHashtags,
   stripHashtagsFromAdText,
 } from "./hashtag-engine";
@@ -91,10 +92,21 @@ export function parseNormalizedRemixedAdTextDoc(raw: unknown) {
       cta: typeof item.cta === "string" ? item.cta : "",
       existingPrompt: typeof item.aiImagePrompt === "string" ? item.aiImagePrompt : null,
     });
+    const aiImagePromptWithText = buildRemixedAdImagePromptWithText({
+      platform,
+      platformLabel: typeof item.platformLabel === "string" ? item.platformLabel : undefined,
+      brandName,
+      headline: typeof item.headline === "string" ? item.headline : "",
+      adText: cleanCopy,
+      cta: typeof item.cta === "string" ? item.cta : "",
+      existingPrompt:
+        typeof item.aiImagePromptWithText === "string" ? item.aiImagePromptWithText : null,
+    });
     return {
       ...item,
       adText: cleanCopy,
       aiImagePrompt,
+      aiImagePromptWithText,
       hashtags,
       wordCount: Math.max(1, Math.min(150, wordCount)),
     };
@@ -677,6 +689,15 @@ function buildRemixedAdTextFileContent(doc: RemixedAdTextDoc): string {
       cta: item.cta,
       existingPrompt: item.aiImagePrompt,
     });
+    const aiImagePromptWithText = buildRemixedAdImagePromptWithText({
+      platform: item.platform,
+      platformLabel: item.platformLabel,
+      brandName: doc.brandName,
+      headline: item.headline,
+      adText: cleanCopy,
+      cta: item.cta,
+      existingPrompt: item.aiImagePromptWithText,
+    });
     const hashtags =
       item.hashtags && item.hashtags.length > 0
         ? item.hashtags
@@ -697,10 +718,13 @@ function buildRemixedAdTextFileContent(doc: RemixedAdTextDoc): string {
       "",
       cleanCopy,
       "",
-      "AI Image Prompt (Use in Google Gemini):",
-      aiImagePrompt,
-      "",
       `Hashtags: ${hashtags.join(" ")}`,
+      "",
+      "AI Image Prompt (Use in Google Gemini with text):",
+      aiImagePromptWithText,
+      "",
+      "AI Image Prompt (Use in Google Gemini and without text):",
+      aiImagePrompt,
     );
   }
 

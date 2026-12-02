@@ -19,7 +19,12 @@ import type {
   LibraryUnlockedDetail,
 } from "@/lib/contracts";
 import { triggerDeconstructFileDownload } from "@/lib/deconstruct-text-file";
-import { buildRemixedAdHashtags, buildRemixedAdImagePrompt, stripHashtagsFromAdText } from "@/lib/hashtag-engine";
+import {
+  buildRemixedAdHashtags,
+  buildRemixedAdImagePrompt,
+  buildRemixedAdImagePromptWithText,
+  stripHashtagsFromAdText,
+} from "@/lib/hashtag-engine";
 import { loadDetectedGeoCountry } from "@/lib/geo";
 import { formatTokenEstimateHover } from "@/lib/pricing";
 
@@ -888,26 +893,34 @@ export function LibraryView() {
                   <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                     {activeUnlocked.detail.remixedAdText.items.map((adItem) => {
                       const cleanCopy = stripHashtagsFromAdText(adItem.adText);
-                      const imagePrompt = buildRemixedAdImagePrompt({
+                      const targetBrandName =
+                        activeUnlocked.detail.kind === "REMIXED_AD_TEXT"
+                          ? activeUnlocked.detail.remixedAdText.brandName
+                          : "";
+                      const imagePromptNoText = buildRemixedAdImagePrompt({
                         platform: adItem.platform,
                         platformLabel: adItem.platformLabel,
-                        brandName:
-                          activeUnlocked.detail.kind === "REMIXED_AD_TEXT"
-                            ? activeUnlocked.detail.remixedAdText.brandName
-                            : "",
+                        brandName: targetBrandName,
                         headline: adItem.headline,
                         adText: cleanCopy,
                         cta: adItem.cta,
                         existingPrompt: adItem.aiImagePrompt,
+                      });
+                      const imagePromptWithText = buildRemixedAdImagePromptWithText({
+                        platform: adItem.platform,
+                        platformLabel: adItem.platformLabel,
+                        brandName: targetBrandName,
+                        headline: adItem.headline,
+                        adText: cleanCopy,
+                        cta: adItem.cta,
+                        existingPrompt: adItem.aiImagePromptWithText,
                       });
                       const hashtags =
                         adItem.hashtags && adItem.hashtags.length > 0
                           ? adItem.hashtags
                           : buildRemixedAdHashtags({
                               platform: adItem.platform,
-                              brandName: activeUnlocked.detail.kind === "REMIXED_AD_TEXT"
-                                ? activeUnlocked.detail.remixedAdText.brandName
-                                : "",
+                              brandName: targetBrandName,
                               headline: adItem.headline,
                               adText: cleanCopy,
                               cta: adItem.cta,
@@ -934,44 +947,49 @@ export function LibraryView() {
                               type="button"
                               onClick={() =>
                                 void copyText(
-                                  `${adItem.platformLabel}\nHeadline: ${adItem.headline}\nCTA: ${adItem.cta}\n\n${cleanCopy}\n\nAI Image Prompt (Use in Google Gemini):\n${imagePrompt}\n\nHashtags: ${hashtags.join(" ")}`,
+                                  `${adItem.platformLabel}\nHeadline: ${adItem.headline}\nCTA: ${adItem.cta}\n\nAd Text Description:\n${cleanCopy}\n\nHashtags:\n${hashtags.join(" ")}\n\nAI Image Prompt (Use in Google Gemini with text):\n${imagePromptWithText}\n\nAI Image Prompt (Use in Google Gemini and without text):\n${imagePromptNoText}`,
                                   adItem.platformLabel,
                                 )
                               }
                               className="inline-flex items-center gap-1 rounded border border-white/10 px-2 py-0.5 font-mono text-[11px] text-on-surface-variant hover:text-primary"
                             >
                               <Icon name="copy" className="size-3" />
-                              Copy
+                              Copy All
                             </button>
                           </div>
+                          {/* 1. Headline (copy) */}
                           <div>
-                            <p className="font-mono text-[10px] uppercase tracking-wider text-outline">Headline</p>
-                            <p className="mt-0.5 text-compact font-semibold text-on-surface">{adItem.headline}</p>
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="font-mono text-[10px] uppercase tracking-wider text-outline">Headline</p>
+                              <button
+                                type="button"
+                                onClick={() => void copyText(adItem.headline, `${adItem.platformLabel} headline`)}
+                                className="inline-flex items-center gap-1 rounded border border-white/10 px-2 py-0.5 font-mono text-[10px] text-on-surface-variant hover:text-primary"
+                              >
+                                <Icon name="copy" className="size-3" />
+                                Copy
+                              </button>
+                            </div>
+                            <p className="mt-1 text-compact font-semibold text-on-surface">{adItem.headline}</p>
                           </div>
+                          {/* 2. Ad Text Description (copy) */}
                           <div className="flex-1">
-                            <p className="font-mono text-[10px] uppercase tracking-wider text-outline">Ad Text Description</p>
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="font-mono text-[10px] uppercase tracking-wider text-outline">Ad Text Description</p>
+                              <button
+                                type="button"
+                                onClick={() => void copyText(cleanCopy, `${adItem.platformLabel} ad text description`)}
+                                className="inline-flex items-center gap-1 rounded border border-white/10 px-2 py-0.5 font-mono text-[10px] text-on-surface-variant hover:text-primary"
+                              >
+                                <Icon name="copy" className="size-3" />
+                                Copy
+                              </button>
+                            </div>
                             <p className="mt-1 whitespace-pre-line text-compact leading-relaxed text-on-surface-variant">
                               {cleanCopy}
                             </p>
                           </div>
-                          <div className="rounded-lg border border-primary/25 bg-primary/5 p-3 space-y-1.5">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-primary">
-                                AI Image Prompt (Use in Google Gemini)
-                              </p>
-                              <button
-                                type="button"
-                                onClick={() => void copyText(imagePrompt, `${adItem.platformLabel} AI image prompt`)}
-                                className="inline-flex items-center gap-1 rounded border border-primary/30 px-2 py-0.5 font-mono text-[10px] text-primary hover:bg-primary/10"
-                              >
-                                <Icon name="copy" className="size-3" />
-                                Copy Prompt
-                              </button>
-                            </div>
-                            <p className="whitespace-pre-line text-compact leading-relaxed text-on-surface">
-                              {imagePrompt}
-                            </p>
-                          </div>
+                          {/* 3. Hashtags (copy) */}
                           <div className="border-t border-white/[0.06] pt-2.5 space-y-1.5">
                             <div className="flex items-center justify-between gap-2">
                               <p className="font-mono text-[10px] uppercase tracking-wider text-outline">
@@ -983,7 +1001,7 @@ export function LibraryView() {
                                 className="inline-flex items-center gap-1 rounded border border-white/10 px-2 py-0.5 font-mono text-[10px] text-on-surface-variant hover:text-secondary"
                               >
                                 <Icon name="copy" className="size-3" />
-                                Copy Hashtags
+                                Copy
                               </button>
                             </div>
                             <div className="flex flex-wrap gap-1.5">
@@ -996,6 +1014,54 @@ export function LibraryView() {
                                 </span>
                               ))}
                             </div>
+                          </div>
+                          {/* 4. AI Image Prompt (Use in Google Gemini with text) (copy) */}
+                          <div className="rounded-lg border border-secondary/25 bg-secondary/5 p-3 space-y-1.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-secondary">
+                                AI Image Prompt (Use in Google Gemini with text)
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void copyText(
+                                    imagePromptWithText,
+                                    `${adItem.platformLabel} AI image prompt (with text)`,
+                                  )
+                                }
+                                className="inline-flex items-center gap-1 rounded border border-secondary/30 px-2 py-0.5 font-mono text-[10px] text-secondary hover:bg-secondary/10"
+                              >
+                                <Icon name="copy" className="size-3" />
+                                Copy
+                              </button>
+                            </div>
+                            <p className="whitespace-pre-line text-compact leading-relaxed text-on-surface">
+                              {imagePromptWithText}
+                            </p>
+                          </div>
+                          {/* 5. AI Image Prompt (Use in Google Gemini and without text) (copy) */}
+                          <div className="rounded-lg border border-primary/25 bg-primary/5 p-3 space-y-1.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-primary">
+                                AI Image Prompt (Use in Google Gemini and without text)
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void copyText(
+                                    imagePromptNoText,
+                                    `${adItem.platformLabel} AI image prompt (without text)`,
+                                  )
+                                }
+                                className="inline-flex items-center gap-1 rounded border border-primary/30 px-2 py-0.5 font-mono text-[10px] text-primary hover:bg-primary/10"
+                              >
+                                <Icon name="copy" className="size-3" />
+                                Copy
+                              </button>
+                            </div>
+                            <p className="whitespace-pre-line text-compact leading-relaxed text-on-surface">
+                              {imagePromptNoText}
+                            </p>
                           </div>
                           <p className="font-mono text-mono-code text-primary">CTA: {adItem.cta}</p>
                         </article>
